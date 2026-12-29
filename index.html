@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommitStory — your GitHub, as a story</title>
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--green:#3fb950;--accent:#f0883e}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:40px 20px 64px}
+  h1{font-size:42px;margin:0 0 8px;letter-spacing:-.5px} h1 span{color:var(--green)}
+  .sub{color:var(--muted);margin:0 0 28px;font-size:17px}
+  form{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}
+  input{flex:1;min-width:220px;padding:13px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:16px}
+  button{padding:13px 22px;border:0;border-radius:10px;background:var(--green);color:#08130b;font-weight:700;font-size:16px;cursor:pointer}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
+  .who{display:flex;gap:16px;align-items:center;margin-bottom:22px}
+  .who img{width:72px;height:72px;border-radius:50%}
+  .who h2{margin:0;font-size:26px}.who p{margin:4px 0 0;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+  .stat{border:1px solid var(--line);border-radius:12px;padding:16px}
+  .stat b{display:block;font-size:30px;color:var(--green)}
+  .stat span{color:var(--muted);font-size:14px}
+  .story{margin-top:22px;font-size:18px;line-height:1.65}
+  .story b{color:var(--accent)}
+  .note{color:var(--muted);font-size:13px;margin-top:18px;line-height:1.5}
+  .err{color:#f85149}
+</style>
+</head>
+<body>
+<main>
+  <h1>Commit<span>Story</span></h1>
+  <p class="sub">GitHub username daalo — tumhare commits ek story ban jayenge.</p>
+  <form id="f">
+    <input id="u" value="Priyanshu-31190" aria-label="GitHub username" autocomplete="off">
+    <button type="submit">Meri story banao</button>
+  </form>
+  <div id="out" class="card">Loading…</div>
+  <p class="note">Ye GitHub ke public data se banta hai. Commit wale numbers recent public activity (lagbhag last 90 din / 300 events) par based hain — poori history nahi. Koi login ya token nahi chahiye.</p>
+</main>
+<script>
+const out = document.getElementById('out');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function load(username){
+  out.textContent = 'Loading…';
+  try{
+    const [userRes, repoRes, eventRes] = await Promise.all([
+      fetch(`https://api.github.com/users/${encodeURIComponent(username)}`),
+      fetch(`https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`),
+      fetch(`https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=100`)
+    ]);
+    if(!userRes.ok) throw new Error(userRes.status === 404 ? 'Ye username nahi mila.' : 'GitHub se data nahi aaya, thodi der baad try karo.');
+    const user = await userRes.json();
+    const repos = repoRes.ok ? await repoRes.json() : [];
+    const events = eventRes.ok ? await eventRes.json() : [];
+
+    const own = repos.filter(r => !r.fork);
+    const stars = own.reduce((n,r)=>n+(r.stargazers_count||0),0);
+    const langs = {};
+    own.forEach(r=>{ if(r.language) langs[r.language]=(langs[r.language]||0)+1; });
+    const topLang = Object.entries(langs).sort((a,b)=>b[1]-a[1])[0];
+
+    const pushes = events.filter(e=>e.type==='PushEvent');
+    const commits = pushes.reduce((n,e)=>n+((e.payload && (e.payload.distinct_size ?? e.payload.size))||0),0);
+    const hours = new Array(24).fill(0), days = {};
+    pushes.forEach(e=>{
+      const d = new Date(e.created_at);
+      const ist = new Date(d.toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+      hours[ist.getHours()]++;
+      const key = ist.toDateString(); days[key]=(days[key]||0)+1;
+    });
+    const peakHour = hours.indexOf(Math.max(...hours));
+    const lateNight = hours.slice(0,5).reduce((a,b)=>a+b,0);
+    const bestDay = Object.entries(days).sort((a,b)=>b[1]-a[1])[0];
+    const fmtHour = h => { const ap = h<12?'AM':'PM'; const hh = h%12||12; return hh+' '+ap; };
+
+    out.innerHTML = `
+      <div class="who">
+        <img src="${esc(user.avatar_url)}" alt="">
+        <div><h2>${esc(user.name || user.login)}</h2>
+        <p>@${esc(user.login)}${user.bio ? ' · '+esc(user.bio) : ''}</p></div>
+      </div>
+      <div class="grid">
+        <div class="stat"><b>${own.length}</b><span>public repos (forks chhod ke)</span></div>
+        <div class="stat"><b>${stars}</b><span>total stars</span></div>
+        <div class="stat"><b>${commits}</b><span>recent public commits</span></div>
+        <div class="stat"><b>${topLang ? esc(topLang[0]) : '—'}</b><span>favourite language (${topLang ? topLang[1] : 0} repos)</span></div>
+        <div class="stat"><b>${pushes.length ? fmtHour(peakHour) : '—'}</b><span>sabse active time (IST)</span></div>
+        <div class="stat"><b>${lateNight}</b><span>late-night pushes (12–5 AM IST)</span></div>
+      </div>
+      <p class="story">Tumhari story kuch aisi hai: <b>${own.length} repos</b> mein tumne apna kaam rakha hai,
+      sabse zyada <b>${topLang ? esc(topLang[0]) : 'code'}</b> mein. Recent activity mein
+      <b>${commits} commits</b> dikhe${bestDay ? `, aur sabse busy din <b>${esc(bestDay[0])}</b> tha (${bestDay[1]} pushes)` : ''}.
+      ${lateNight>0 ? 'Aur haan — raat ko code karna tumhari aadat lagti hai. 🌙' : 'Din mein code, raat ko rest — healthy routine!'}</p>`;
+  }catch(err){
+    out.innerHTML = `<p class="err">${esc(err.message)}</p>`;
+  }
+}
+document.getElementById('f').addEventListener('submit', e=>{
+  e.preventDefault();
+  const u = document.getElementById('u').value.trim();
+  if(u) load(u);
+});
+load(document.getElementById('u').value.trim());
+</script>
+</body>
+</html>
