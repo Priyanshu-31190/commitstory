@@ -62,7 +62,24 @@ async function load(username){
     const topLang = Object.entries(langs).sort((a,b)=>b[1]-a[1])[0];
 
     const pushes = events.filter(e=>e.type==='PushEvent');
-    const commits = pushes.reduce((n,e)=>n+((e.payload && (e.payload.distinct_size ?? e.payload.size))||0),0);
+    // GitHub's events API no longer sends payload.size/commits on PushEvent,
+    // so count each push through the compare API (before...head) instead.
+    // Capped at 20 compares to stay gentle on the unauthenticated rate limit;
+    // any push we cannot compare still counts as the 1 commit it must contain.
+    const countPush = async e => {
+      const p = e.payload || {};
+      if (typeof p.distinct_size === 'number') return p.distinct_size;
+      if (typeof p.size === 'number') return p.size;
+      if (!p.before || /^0+$/.test(p.before) || !p.head) return 1;
+      try {
+        const r = await fetch(`https://api.github.com/repos/${e.repo.name}/compare/${p.before}...${p.head}`);
+        if (!r.ok) return 1;
+        const c = await r.json();
+        return c.total_commits || 1;
+      } catch { return 1; }
+    };
+    const counted = await Promise.all(pushes.slice(0, 20).map(countPush));
+    const commits = counted.reduce((a,b)=>a+b,0) + Math.max(0, pushes.length - 20);
     const hours = new Array(24).fill(0), days = {};
     pushes.forEach(e=>{
       const d = new Date(e.created_at);
