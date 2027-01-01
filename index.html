@@ -28,6 +28,14 @@
   .share{margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .share button{background:var(--accent);color:#1a0e02}
   .share span{color:var(--muted);font-size:14px}
+  .rhythm{margin-top:22px;border:1px solid var(--line);border-radius:12px;padding:18px}
+  .rhythm h3{margin:0 0 4px;font-size:18px}
+  .rhythm p{margin:0 0 14px;color:var(--muted);font-size:14px}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:96px}
+  .bar{flex:1;min-height:3px;background:#2ea043;border-radius:3px 3px 0 0;opacity:.55}
+  .bar.peak{background:var(--accent);opacity:1}
+  .bar:hover{opacity:1}
+  .axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -97,6 +105,17 @@ async function load(username){
     pushes.forEach(e=>{ const r=(e.repo&&e.repo.name||'').split('/')[1]||''; if(r) repoCounts[r]=(repoCounts[r]||0)+1; });
     const topRepo = Object.entries(repoCounts).sort((a,b)=>b[1]-a[1])[0];
     const fmtHour = h => { const ap = h<12?'AM':'PM'; const hh = h%12||12; return hh+' '+ap; };
+    // Coding Rhythm: 24-hour push pattern (IST) as a tiny bar chart.
+    const maxHourCount = Math.max(...hours, 1);
+    const rhythmBars = hours.map((n,h)=>
+      `<div class="bar${pushes.length && h===peakHour ? ' peak' : ''}" style="height:${Math.max(3, Math.round(n/maxHourCount*100))}%" title="${fmtHour(h)} IST — ${n} push${n===1?'':'es'}"></div>`
+    ).join('');
+    const slot = (from,to) => hours.slice(from,to).reduce((a,b)=>a+b,0);
+    const persona = !pushes.length ? 'Abhi rhythm banna baaki hai'
+      : lateNight >= pushes.length/3 ? 'Night Owl coder 🦉'
+      : slot(5,11) >= pushes.length/3 ? 'Subah wala coder 🌅'
+      : slot(18,24) >= pushes.length/3 ? 'Shaam wala coder 🌆'
+      : 'Din bhar steady coder ☀️';
 
     out.innerHTML = `
       <div class="who">
@@ -113,6 +132,12 @@ async function load(username){
         <div class="stat"><b>${lateNight}</b><span>late-night pushes (12–5 AM IST)</span></div>
         <div class="stat"><b>${topRepo ? esc(topRepo[0]) : '—'}</b><span>sabse active repo (${topRepo ? topRepo[1] : 0} pushes)</span></div>
       </div>
+      <div class="rhythm">
+        <h3>🎵 Coding Rhythm — ${persona}</h3>
+        <p>Recent pushes kis time (IST) aaye — sabse unchi orange bar tumhara peak time hai.</p>
+        <div class="bars" role="img" aria-label="24 hour coding activity chart, peak at ${pushes.length ? fmtHour(peakHour) : 'no data'} IST">${rhythmBars}</div>
+        <div class="axis"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>
+      </div>
       <p class="story">Tumhari story kuch aisi hai: <b>${own.length} repos</b> mein tumne apna kaam rakha hai,
       sabse zyada <b>${topLang ? esc(topLang[0]) : 'code'}</b> mein. Recent activity mein
       <b>${commits} commits</b> dikhe${bestDay ? `, aur sabse busy din <b>${esc(bestDay[0])}</b> tha (${bestDay[1]} pushes)` : ''}.
@@ -126,7 +151,7 @@ async function load(username){
       ``,
       `${own.length} public repos · ${commits} recent public commits · favourite language: ${topLang ? topLang[0] : '—'}`,
       topRepo ? `Sabse zyada activity: ${topRepo[0]} (${topRepo[1]} pushes)` : '',
-      pushes.length ? `Sabse active time: ${fmtHour(peakHour)} IST` : '',
+      pushes.length ? `Sabse active time: ${fmtHour(peakHour)} IST · ${persona}` : '',
       ``,
       `Apni story banao: https://priyanshu-31190.github.io/commitstory/`
     ].filter(Boolean).join('\n');
